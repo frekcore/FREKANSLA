@@ -1,7 +1,7 @@
 import {renderRustOffline} from "./offline.mjs";
 import {renderRustBatch} from "./batch.mjs";
 const rate=44100;
-const expectedHash="4e49ba013ad013fe630cbe499de498da1889ff18bcf39fc01dccee4daa8fbf9d";
+let expectedHash;
 let module, buffers, tracks, duration, results={};
 const context=()=>new OfflineAudioContext(2,Math.ceil(duration*rate),rate);
 async function native(ctx, list) {
@@ -13,9 +13,11 @@ async function native(ctx, list) {
  return ctx.startRendering();
 }
 async function load(){
+ const manifest=await (await fetch("/manifest.json")).json();
+ expectedHash=manifest.sha256;
  const bytes=await (await fetch("/core.wasm")).arrayBuffer();
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
- if(hash!==expectedHash || bytes.byteLength!==33024)throw Error("integrity");
+ if(hash!==expectedHash || bytes.byteLength!==manifest.bytes)throw Error("integrity");
  return WebAssembly.compile(bytes);
 }
 window.qualification={
@@ -40,7 +42,7 @@ window.qualification={
  },
  async render(engine){
   const ctx=context(),start=performance.now();
-  const b=engine==="batch"?await renderRustBatch({context:ctx,tracks,buffers,module,maxScratchBytes:256*1024*1024,yieldEvery:2048}):engine==="rust"?await renderRustOffline({context:ctx,tracks,buffers,module,workletUrl:"/worklet.js",timeoutMs:10000}):await native(ctx,tracks);
+  const b=engine==="batch"?await renderRustBatch({context:ctx,tracks,buffers,module,maxScratchBytes:256*1024*1024,yieldEvery:2048}):(engine==="rust"||engine==="planar")?await renderRustOffline({context:ctx,tracks,buffers,module,workletUrl:"/worklet.js",timeoutMs:10000,planar:engine==="planar"}):await native(ctx,tracks);
   const renderMs=performance.now()-start;
   // PCM16 WAV equivalent synthetic encoding, not the private FMS export code.
   const t=performance.now(),wav=new ArrayBuffer(44+b.length*4),v=new DataView(wav);
@@ -62,7 +64,7 @@ window.qualification={
   }
   const rms=Math.sqrt(sum/(a.b.length*2));
   if(!Number.isFinite(max)||max>2e-6||pcmMax>1)throw Error("parity "+JSON.stringify({max,rms,pcmMax}));
-  if(clear){results={};buffers={};tracks=[];}
+  if(clear){results={};buffers={};tracks=[];}else delete results[engine];
   return {max,rms,peak,pcmMax,snrDb:sum>0&&signal>0?10*Math.log10(signal/sum):null};
  },
  async csp(){

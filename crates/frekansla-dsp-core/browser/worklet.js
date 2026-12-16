@@ -2,7 +2,7 @@
 class FrekDspProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
-    const { module, gain, pan, totalFrames } = options.processorOptions;
+    const { module, gain, pan, totalFrames, planar } = options.processorOptions;
     this.totalFrames = totalFrames;
     this.failed = false;
     this.done = false;
@@ -17,6 +17,12 @@ class FrekDspProcessor extends AudioWorkletProcessor {
       this.e = e;
       this.mono = new Float32Array(e.memory.buffer, e.dsp_mono_ptr(), e.dsp_capacity());
       this.stereo = new Float32Array(e.memory.buffer, e.dsp_stereo_ptr(), e.dsp_capacity() * 2);
+      this.planar = !this.live && planar === true && typeof e.dsp_process_planar_static === "function";
+      if (this.planar) {
+        this.right = new Float32Array(e.memory.buffer, e.dsp_planar_right_ptr(), e.dsp_capacity());
+        this.left128 = this.mono.subarray(0,128);
+        this.right128 = this.right.subarray(0,128);
+      }
       if (this.live) this.port.postMessage({type: "ready"});
     } catch (_) {
       this.failed = true;
@@ -33,6 +39,12 @@ class FrekDspProcessor extends AudioWorkletProcessor {
       if (input.length === 0) {
         output[0].fill(0);
         output[1].fill(0);
+      } else if (this.planar) {
+        this.mono.set(input[0]);
+        if(input.length===2)this.right.set(input[1]);
+        if(this.e.dsp_process_planar_static(input.length,n)!==1)throw Error("DSP rejected planar block");
+        output[0].set(n===128?this.left128:this.mono.subarray(0,n));
+        output[1].set(n===128?this.right128:this.right.subarray(0,n));
       } else {
         if (input.length === 1) this.mono.set(input[0]);
         else for (let i = 0; i < n; i++) {

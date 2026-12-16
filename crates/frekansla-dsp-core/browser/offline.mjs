@@ -1,6 +1,6 @@
 // Caller must discard the entire rendered result on any failed node.
 // Native fallback is owned by the host; no alternate DSP implementation here.
-export async function renderRustOffline({context, tracks, buffers, module, workletUrl, timeoutMs = 2000, NodeClass = globalThis.AudioWorkletNode}) {
+export async function renderRustOffline({context, tracks, buffers, module, workletUrl, timeoutMs = 2000, planar = false, NodeClass = globalThis.AudioWorkletNode}) {
   if (!context.audioWorklet || typeof NodeClass !== "function" || !tracks.length) throw Error("DSP worklet unavailable");
   if (tracks.some(t => ![1, 2].includes(buffers[t.asset_id]?.numberOfChannels))) throw Error("Unsupported DSP source channels");
   let timer;
@@ -13,7 +13,7 @@ export async function renderRustOffline({context, tracks, buffers, module, workl
       const processor = new NodeClass(context, "frek-dsp-v1", {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
         channelCount: 2, channelCountMode: "clamped-max", channelInterpretation: "speakers",
-        processorOptions: {module, gain: track.gain, pan: track.pan, totalFrames: context.length},
+        processorOptions: {module, gain: track.gain, pan: track.pan, totalFrames: context.length, planar},
       });
       nodes.push({source, processor});
       const completion = new Promise((resolve, reject) => {

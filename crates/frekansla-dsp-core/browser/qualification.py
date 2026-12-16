@@ -1,5 +1,6 @@
 """Public synthetic qualification only. No FMS source, secrets, or network media."""
 import base64
+import hashlib
 import functools
 import http.server
 import json
@@ -22,6 +23,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path in ("/", "/strict", "/wasm"):
             body = b'<!doctype html><meta charset="utf-8"><title>RUST-004 synthetic audio qualification</title><h2>RUST-004 | qualification audio</h2><pre id="report"></pre><script type="module" src="/qualification.mjs"></script>'
             mime = "text/html"
+        elif path == "/manifest.json":
+            body, mime = json.dumps({"sha256":hashlib.sha256(wasm).hexdigest(),"bytes":len(wasm)}).encode(), "application/json"
         elif path == "/core.wasm":
             body, mime = wasm, "application/wasm"
         elif path in ("/qualification.mjs", "/offline.mjs", "/worklet.js", "/batch.mjs"):
@@ -64,7 +67,7 @@ cases=[
  ("8-track-mix",30,8,"mixed",False,False),
  ("300s-mix",300,2,"mixed",False,False),
 ]
-report={"engine":engine,"cases":[],"status":"PASS","measurement":"child process tree CPU delta; sampled summed RSS includes shared pages and Playwright; batch rendered third; outputs retained for quality comparison; one run per case"}
+report={"engine":engine,"cases":[],"status":"PASS","measurement":"child process tree CPU delta; sampled summed RSS includes shared pages and Playwright; candidate modes rendered after baseline; native output retained, compared candidate results released; one run per case"}
 try:
  with sync_playwright() as pw:
     if engine=="chromium":
@@ -84,7 +87,9 @@ try:
                 row[mode]=measured(lambda:page.evaluate("m=>qualification.render(m)",mode))
             row["quality"]=page.evaluate("qualification.compare(\"rust\",false)")
             row["batch"]=measured(lambda:page.evaluate("qualification.render(\"batch\")"))
-            row["batchQuality"]=page.evaluate("qualification.compare(\"batch\")")
+            row["batchQuality"]=page.evaluate("qualification.compare(\"batch\",false)")
+            row["planar"]=measured(lambda:page.evaluate("qualification.render(\"planar\")"))
+            row["planarQuality"]=page.evaluate("qualification.compare(\"planar\")")
             if silence and row["quality"]["peak"]!=0: raise RuntimeError("nonzero silence")
             if not silence and row["quality"]["peak"]==0: raise RuntimeError("empty output")
             report["cases"].append(row); print("RUST004_CASE "+json.dumps(row),flush=True)

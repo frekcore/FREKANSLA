@@ -177,13 +177,48 @@ pub fn levels(samples: &[f32]) -> Levels {
     meter.finish()
 }
 
+#[inline]
+fn mono_frame(value: f32, gain: f32, panner: &Panner) -> [f32; 2] {
+    panner.mono(apply_gain(value, gain))
+}
+
+#[inline]
+fn stereo_frame(frame: [f32; 2], gain: f32, panner: &Panner) -> [f32; 2] {
+    panner.stereo([apply_gain(frame[0], gain), apply_gain(frame[1], gain)])
+}
+
+/// Offline constant controls: planar in-place, no meters or per-frame smoothing.
+/// The existing frame kernels remain the only implementation of gain and pan.
+/// Left is the mono input when channels is 1; both channels are output.
+pub fn process_planar_static(
+    left: &mut [f32],
+    right: &mut [f32],
+    channels: usize,
+    gain: f32,
+    panner: &Panner,
+) -> Result<(), LengthMismatch> {
+    if left.len() != right.len() || !(channels == 1 || channels == 2) {
+        return Err(LengthMismatch);
+    }
+    if channels == 1 {
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            [*l, *r] = mono_frame(*l, gain, panner);
+        }
+    } else {
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            [*l, *r] = stereo_frame([*l, *r], gain, panner);
+        }
+    }
+    Ok(())
+}
+
 /// Interleaved stereo frames; in-place, gain before pan, combined-channel
 /// peak/RMS on the output. State is retained across arbitrary block sizes.
 pub fn process_stereo(frames: &mut [[f32; 2]], gain: &mut GainSmoother, panner: &Panner) -> Levels {
     let mut meter = Meter::default();
     for frame in frames {
         let g = gain.next_gain();
-        *frame = panner.stereo([apply_gain(frame[0], g), apply_gain(frame[1], g)]);
+        *frame = stereo_frame(*frame, g, panner);
         meter.push(frame[0]);
         meter.push(frame[1]);
     }
@@ -206,7 +241,7 @@ pub fn process_mono(
     }
     let mut meter = Meter::default();
     for (&value, frame) in input.iter().zip(output.iter_mut()) {
-        *frame = panner.mono(apply_gain(value, gain.next_gain()));
+        *frame = mono_frame(value, gain.next_gain(), panner);
         meter.push(frame[0]);
         meter.push(frame[1]);
     }
