@@ -81,12 +81,18 @@ const server=http.createServer((req,res)=>{
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),"frek-chrome-"));
-const chrome=spawn(process.env.CHROME_BIN || "google-chrome",["--headless","--autoplay-policy=no-user-gesture-required","--no-sandbox","--disable-dev-shm-usage","--remote-debugging-port=0","--user-data-dir="+dir,"about:blank"],{stdio:"ignore"});
+const chrome=spawn(process.env.CHROME_BIN || "google-chrome",["--headless","--autoplay-policy=no-user-gesture-required","--no-sandbox","--disable-dev-shm-usage","--remote-debugging-port=0","--user-data-dir="+dir,"about:blank"],{stdio:["ignore","ignore","pipe"]});
+let chromeErrors="";chrome.stderr.on("data",data=>{chromeErrors=(chromeErrors+data.toString()).slice(-8000);});
+let launchError;chrome.on("error",error=>{launchError=String(error);});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let socket;
 try {
  const portFile=path.join(dir,"DevToolsActivePort");
- for(let i=0;i<200&&!fs.existsSync(portFile);i++) await sleep(50);
+ for(let i=0;i<600&&!fs.existsSync(portFile);i++){
+  if(launchError||chrome.exitCode!==null)break;
+  await sleep(50);
+ }
+ if(!fs.existsSync(portFile))throw Error("Chromium startup: "+(launchError||chrome.exitCode||"timeout")+"\n"+chromeErrors);
  const port=fs.readFileSync(portFile,"utf8").split("\n")[0];
  const targets=await (await fetch("http://127.0.0.1:"+port+"/json/list")).json();
  socket=new WebSocket(targets.find(x=>x.type==="page").webSocketDebuggerUrl);

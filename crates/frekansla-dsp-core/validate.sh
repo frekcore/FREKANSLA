@@ -30,7 +30,8 @@ fi
 RUSTFLAGS="-C link-arg=--strip-all" cargo build --manifest-path "$manifest" --locked --release --target wasm32-unknown-unknown --bin wasm_bridge
 wasm=crates/frekansla-dsp-core/target/wasm32-unknown-unknown/release/wasm_bridge.wasm
 node crates/frekansla-dsp-core/browser/abi.test.mjs "$wasm"
-node crates/frekansla-dsp-core/browser/browser.test.mjs "$wasm"
+status=0
+node crates/frekansla-dsp-core/browser/browser.test.mjs "$wasm" || status=1
 # Transfer the verified public binary to the downstream private repo without publishing a release.
 printf 'CVLN_WASM_BASE64='; base64 -w0 "$wasm"; printf '\n'
 
@@ -39,8 +40,7 @@ qualification_tmp="${RUNNER_TEMP:-$(mktemp -d)}"
 python3 -m venv "$qualification_tmp/rust004-venv"
 "$qualification_tmp/rust004-venv/bin/pip" install --disable-pip-version-check --timeout 30 --retries 1 playwright==1.56.0 psutil==7.1.0
 qpy="$qualification_tmp/rust004-venv/bin/python"
-# Preserve security failures without preventing the other browser measurements.
-status=0
+# Preserve security and browser-start failures without preventing other measurements.
 "$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" chromium || status=1
 "$qpy" -m playwright install --with-deps webkit
 "$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" webkit || status=1
