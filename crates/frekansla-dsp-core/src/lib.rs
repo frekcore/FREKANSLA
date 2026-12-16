@@ -179,11 +179,7 @@ pub fn levels(samples: &[f32]) -> Levels {
 
 /// Interleaved stereo frames; in-place, gain before pan, combined-channel
 /// peak/RMS on the output. State is retained across arbitrary block sizes.
-pub fn process_stereo(
-    frames: &mut [[f32; 2]],
-    gain: &mut GainSmoother,
-    panner: &Panner,
-) -> Levels {
+pub fn process_stereo(frames: &mut [[f32; 2]], gain: &mut GainSmoother, panner: &Panner) -> Levels {
     let mut meter = Meter::default();
     for frame in frames {
         let g = gain.next_gain();
