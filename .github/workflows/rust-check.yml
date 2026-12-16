@@ -4,18 +4,25 @@ on:
     paths:
       - 'rust-toolchain.toml'
       - 'tools/rust-smoke/**'
+      - 'crates/frekansla-dsp-core/**'
       - 'scripts/check-rust.sh'
       - '.github/workflows/rust-check.yml'
+      - '.github/workflows/rust-dsp.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   rust:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Native and WASM checks
+      - name: Smoke native and WASM checks
         run: bash scripts/check-rust.sh
+      - name: DSP parity, native/WASM and benchmark
+        if: hashFiles('crates/frekansla-dsp-core/Cargo.toml') != ''
+        run: bash crates/frekansla-dsp-core/validate.sh
