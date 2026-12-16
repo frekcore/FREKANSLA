@@ -81,7 +81,8 @@ try:
         return pw.webkit.launch()
     def fresh(browser,route="/"):
         page=browser.new_page(viewport={"width":1120,"height":760});page.set_default_timeout(120000)
-        page.goto(url+route);page.wait_for_function("window.qualification !== undefined")
+        page.goto(url+route)
+        if route=="/":page.wait_for_function("window.qualification !== undefined")
         return page
     for name,seconds,count in cases:
         for i in range(repeats):
@@ -139,7 +140,8 @@ try:
     browser=launch()
     try:
         for route in ("/strict","/wasm"):
-            page=fresh(browser,route);report[route]=page.evaluate("qualification.csp()");page.close()
+            page=fresh(browser,route);page.locator("html[data-csp-done=yes]").wait_for(state="attached")
+            report[route]=json.loads(page.locator("#report").text_content());page.close()
         if report["/strict"]["engine"]!="web-audio" or report["/wasm"]["engine"]!="rust-wasm" or not all(report[route]["jsDynamicBlocked"] for route in ("/strict","/wasm")):report["status"]="FAIL_CSP"
         if any("error" in r for r in report["live"]):report["status"]+="_LIVE_INCOMPLETE"
         page=fresh(browser)

@@ -55,3 +55,14 @@ let registered=0,rendered=0;
 await assert.rejects(renderRustOffline({context:{audioWorklet:{addModule:async()=>{registered++;}},startRendering:async()=>{rendered++;}},tracks:[{asset_id:"a"}],buffers:{a:{numberOfChannels:1}},module:empty,workletUrl:"/worklet.js",planar:true,NodeClass:class {}}),/DSP ABI exports missing/);
 assert.equal(registered,0);assert.equal(rendered,0);
 console.log("ABI PREFLIGHT PASS: real binary accepted, missing exports rejected before worklet or rendering");
+
+const {canAttemptOfflineWorklet}=await import("./offline.mjs");
+for(const browser of [
+ {userAgent:"Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15"},
+ {userAgent:"Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/158.0 Safari/604.1"},
+ {userAgent:"Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/158.0 Safari/537.36",platform:"MacIntel",maxTouchPoints:5},
+ {userAgent:"Firefox/158.0"}, {userAgent:""}, {},
+])assert.equal(canAttemptOfflineWorklet(browser),false);
+assert.equal(canAttemptOfflineWorklet({userAgent:"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/158.0 Safari/537.36"}),true);
+assert.equal(canAttemptOfflineWorklet({userAgent:"Chrome/158.0.0.0"}),true);
+console.log("OFFLINE TRANSPORT POLICY PASS: WebKit/iOS and unknown blocked, Chromium candidate only");

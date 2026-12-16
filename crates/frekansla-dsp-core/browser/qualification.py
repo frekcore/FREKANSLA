@@ -76,7 +76,8 @@ try:
     page=browser.new_page(viewport={"width":1000,"height":680})
     page.set_default_timeout(120000)
     def open_page(route):
-        page.goto(url+route);page.wait_for_function("window.qualification !== undefined")
+        page.goto(url+route)
+        if route=="/":page.wait_for_function("window.qualification !== undefined")
     open_page("/")
     report["environment"]=page.evaluate("qualification.init()")
     for idx,(name,seconds,count,channels,silence,stem) in enumerate(cases):
@@ -98,7 +99,8 @@ try:
             open_page("/");page.evaluate("qualification.init()")
     report["invalidABI"]=page.evaluate("qualification.invalid()")
     for route in ("/strict","/wasm"):
-        open_page(route);report[route]=page.evaluate("qualification.csp()")
+        open_page(route);page.locator("html[data-csp-done=yes]").wait_for(state="attached")
+        report[route]=json.loads(page.locator("#report").text_content())
     if report["/strict"]["engine"]!="web-audio" or report["/wasm"]["engine"]!="rust-wasm" or report["invalidABI"]["engine"]!="web-audio" or not all(report[route]["jsDynamicBlocked"] for route in ("/strict","/wasm")):report["status"]="FAIL"
     open_page("/")
     page.locator("#report").evaluate("(el,text)=>el.textContent=text",engine.upper()+" | "+report["status"]+"\n"+report["environment"]["ua"]+"\n"+"\n".join(f"{r['name']}: "+(f"native {r['native']['totalMs']:.1f} ms | Rust {r['rust']['totalMs']:.1f} ms | Batch {r['batch']['totalMs']:.1f} ms | error {r['quality']['max']:.2e}" if "quality" in r else "FAILED") for r in report["cases"])+"\nCSP strict: "+report["/strict"]["engine"]+" | CSP wasm: "+report["/wasm"]["engine"]+"\nInvalid ABI: "+report["invalidABI"]["engine"])

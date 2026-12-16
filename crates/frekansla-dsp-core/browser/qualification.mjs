@@ -205,3 +205,15 @@ async function fallbackProbe({seconds=30,count=8,mode="guarded"}={}){
 window.qualification.micro=micro;
 window.qualification.liveProbe=liveProbe;
 window.qualification.fallbackProbe=fallbackProbe;
+
+// Execute negative controls under the document's own CSP, not the automation
+// evaluation context. The runner only reads this DOM result.
+if (location.pathname==="/strict"||location.pathname==="/wasm") {
+ window.qualification.csp().then(result=>{
+  document.querySelector("#report").textContent=JSON.stringify(result);
+  document.documentElement.dataset.cspDone="yes";
+ }).catch(error=>{
+  document.querySelector("#report").textContent=JSON.stringify({error:String(error),jsDynamicBlocked:false,engine:"unconfirmed"});
+  document.documentElement.dataset.cspDone="yes";
+ });
+}

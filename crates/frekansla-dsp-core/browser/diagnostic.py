@@ -61,6 +61,11 @@ try:
             for stage in row["stages"]:print("RUST007_STAGE "+json.dumps({"options":opts,"stage":stage},separators=(",",":")),flush=True)
     browser=launch()
     try:
+        page=browser.new_page();page.goto(url);page.wait_for_function("window.rust007 !== undefined")
+        page.evaluate("rust007.init()")
+        report["transportPolicy"]=page.evaluate("rust007.policy()")
+        page.close()
+        if report["transportPolicy"]["allowed"]!=(engine=="chromium") or not report["transportPolicy"]["comparison"]["pass"]:report["status"]="FAIL"
         for route in ("/strict","/wasm"):
             page=browser.new_page();page.goto(url+route);page.locator("html[data-csp-done=yes]").wait_for(state="attached")
             report["csp"][route]=json.loads(page.locator("#report").text_content());page.close()

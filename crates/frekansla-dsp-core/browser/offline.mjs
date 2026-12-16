@@ -1,3 +1,15 @@
+// RUST-007: quarantine the offline Worklet transport after a captured WebKit
+// input discontinuity. This is a conservative rollout filter, not engine
+// attestation or a security boundary. Unknown/iOS browsers use native audio.
+// The raw renderer remains available to diagnostic fixtures to reproduce failures.
+export function canAttemptOfflineWorklet(browser = globalThis.navigator) {
+  const ua = browser?.userAgent;
+  if (typeof ua !== "string" || !ua) return false;
+  if (/iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/i.test(ua)) return false;
+  if (/Mac/i.test(browser?.platform || "") && Number(browser?.maxTouchPoints) > 1) return false;
+  return /(?:Chrome|Chromium|HeadlessChrome)\/\d+/i.test(ua) && !/Firefox\/|Version\/.*Safari\//i.test(ua);
+}
+
 // Reject incompatible export shapes before allocating a worklet graph.
 // The processor still validates ABI version and runtime behavior itself.
 export function assertDspModuleExports(module, planar = false) {

@@ -1,4 +1,4 @@
-import {renderRustOffline} from "./offline.mjs";
+import {renderRustOffline,canAttemptOfflineWorklet} from "./offline.mjs";
 const rate=44100;
 let module;
 const pcm=x=>Math.trunc(Math.max(-1,Math.min(1,x))*(x<0?32768:32767));
@@ -125,6 +125,7 @@ async function inspectMixed(f,a,b,traces,comparison,planar){
 }
 
 window.rust007={
+ async policy(){const allowed=canAttemptOfflineWorklet(navigator),f=fixture({seed:17,kind:"impulse"});const result=allowed?(await worklet(f,f.tracks,true)).result:await native(f);const reference=await native(f);return {allowed,engine:allowed?"rust-wasm":"web-audio",comparison:compare(reference,result)};},
  async init(){const bytes=await(await fetch("/core.wasm")).arrayBuffer();const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");if(hash!=="ff946fddcd0fbe86cb6c842acd176b8439bbe3f6d0ba97fce23d792f1f78caf2")throw Error("unexpected WASM");module=await WebAssembly.compile(bytes);return {hash,ua:navigator.userAgent};},
  async run(options){
   const f=fixture(options),start=performance.now();let a,b,w;
