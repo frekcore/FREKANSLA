@@ -33,3 +33,11 @@ node crates/frekansla-dsp-core/browser/abi.test.mjs "$wasm"
 node crates/frekansla-dsp-core/browser/browser.test.mjs "$wasm"
 # Transfer the verified public binary to the downstream private repo without publishing a release.
 printf 'CVLN_WASM_BASE64='; base64 -w0 "$wasm"; printf '\n'
+
+# RUST-004: public synthetic browser qualification, never private application code.
+python3 -m venv "$RUNNER_TEMP/rust004-venv"
+"$RUNNER_TEMP/rust004-venv/bin/pip" install --disable-pip-version-check --timeout 30 --retries 1 playwright==1.56.0 psutil==7.1.0
+qpy="$RUNNER_TEMP/rust004-venv/bin/python"
+"$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" chromium
+"$qpy" -m playwright install --with-deps webkit
+"$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" webkit
