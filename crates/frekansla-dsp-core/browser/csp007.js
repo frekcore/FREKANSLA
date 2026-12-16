@@ -7,4 +7,6 @@
  try {const b=await(await fetch("/core.wasm")).arrayBuffer();await WebAssembly.compile(b);}catch(e){wasmBlocked=true;error=String(e);}
  await new Promise(r=>setTimeout(r,100));
  window.csp007={jsDynamicBlocked,wasmBlocked,error,violations};
+ document.querySelector("#report").textContent=JSON.stringify(window.csp007);
+ document.documentElement.dataset.cspDone="yes";
 })();

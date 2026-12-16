@@ -12,11 +12,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             script="/diagnostic.mjs" if path=="/" else "/csp007.js"
             body,mime=('<!doctype html><meta charset="utf-8"><h2>RUST-007 diagnostic</h2><pre id="report"></pre><script type="module" src="'+script+'"></script>').encode(),"text/html"
         elif path=="/core.wasm":body,mime=wasm,"application/wasm"
-        elif path=="/trace.js":
+        elif path in ("/trace.js","/mixtrace.js"):
             original=(root/"worklet.js").read_text()
             anchor='registerProcessor("frek-dsp-v1", FrekDspProcessor);'
             if original.count(anchor)!=1:raise RuntimeError("trace anchor")
-            body,mime=original.replace(anchor,(root/"trace007.js").read_text()).encode(),"text/javascript"
+            body,mime=original.replace(anchor,(root/("mixtrace007.js" if path=="/mixtrace.js" else "trace007.js")).read_text()).encode(),"text/javascript"
         elif path in ("/diagnostic.mjs","/offline.mjs","/worklet.js","/csp007.js"):
             body,mime=(root/path[1:]).read_bytes(),"text/javascript"
         else:self.send_error(404);return
@@ -35,8 +35,10 @@ try:
         if engine=="chromium":return pw.chromium.launch(executable_path=shutil.which("google-chrome") or shutil.which("chromium"),args=["--no-sandbox","--disable-dev-shm-usage"])
         return pw.webkit.launch()
     # Historical signal is deterministic and independent of seed; seeded fixtures are separate.
-    cases=[dict(kind="historical",seed=0,planar=bool(i%2),order="native-first" if (i//2)%2 else "rust-first",trial=i) for i in range(16 if engine=="webkit" else 4)]
-    cases += [dict(kind=kind,seed=seed,planar=planar,order="rust-first",trial=i) for i,(kind,seed,planar) in enumerate((kind,seed,planar) for kind in ("aligned","fractional","impulse") for seed in (17,20261216) for planar in (False,True))]
+    # Re-run the historical fixture with and without observation; seeds are fixed.
+    cases=[dict(kind="historical",seed=0,planar=False,order="rust-first" if i%2==0 else "native-first",trial=i,instrument=True) for i in range(16 if engine=="webkit" else 2)]
+    cases += [dict(kind="historical",seed=0,planar=True,order="rust-first" if i%2==0 else "native-first",trial=16+i,instrument=True) for i in range(8 if engine=="webkit" else 2)]
+    cases += [dict(kind="historical",seed=0,planar=bool(i%2),order="rust-first",trial=24+i,instrument=False) for i in range(4)]
     for opts in cases:
         browser=None
         try:
@@ -48,16 +50,20 @@ try:
         finally:
             if browser:browser.close()
         report["trials"].append(row)
-        if row.get("error") or not row.get("comparison",{}).get("pass"):report["status"]="FAIL"
-        print("RUST007_TRIAL "+json.dumps({k:v for k,v in row.items() if k!="stages"},separators=(",",":")),flush=True)
+        if row.get("error") or row.get("traceError") or not row.get("comparison",{}).get("pass"):report["status"]="FAIL"
+        print("RUST007_TRIAL "+json.dumps({k:v for k,v in row.items() if k not in ("stages","mixedTrace")},separators=(",",":")),flush=True)
+        if "mixedTrace" in row:
+            mixed=row["mixedTrace"]
+            print("RUST007_MIX "+json.dumps({"options":opts,**{k:v for k,v in mixed.items() if k!="rows"}},separators=(",",":")),flush=True)
+            for track in mixed["rows"]:print("RUST007_MIX_TRACK "+json.dumps({"options":opts,"track":track},separators=(",",":")),flush=True)
         if "stages" in row:
             # One line per track, retaining intermediate values and sampled signals.
             for stage in row["stages"]:print("RUST007_STAGE "+json.dumps({"options":opts,"stage":stage},separators=(",",":")),flush=True)
     browser=launch()
     try:
         for route in ("/strict","/wasm"):
-            page=browser.new_page();page.goto(url+route);page.wait_for_function("window.csp007 !== undefined")
-            report["csp"][route]=page.evaluate("window.csp007");page.close()
+            page=browser.new_page();page.goto(url+route);page.locator("html[data-csp-done=yes]").wait_for(state="attached")
+            report["csp"][route]=json.loads(page.locator("#report").text_content());page.close()
         strict,candidate=report["csp"]["/strict"],report["csp"]["/wasm"]
         if not(strict["jsDynamicBlocked"] and candidate["jsDynamicBlocked"] and strict["wasmBlocked"] and not candidate["wasmBlocked"]):report["status"]="FAIL"
         page=browser.new_page(viewport={"width":1200,"height":850});page.goto(url)
