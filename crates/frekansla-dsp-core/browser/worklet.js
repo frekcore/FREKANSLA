@@ -1,0 +1,55 @@
+/* FREKANSLA DSP ABI 1. No signal-processing algorithm is duplicated here. */
+class FrekDspProcessor extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const { module, gain, pan, totalFrames } = options.processorOptions;
+    this.totalFrames = totalFrames;
+    this.failed = false;
+    this.done = false;
+    try {
+      const e = new WebAssembly.Instance(module).exports;
+      if (e.dsp_abi_version() !== 1) throw Error("DSP ABI mismatch");
+      e.dsp_configure(gain, pan, sampleRate, 0);
+      this.e = e;
+      this.mono = new Float32Array(e.memory.buffer, e.dsp_mono_ptr(), e.dsp_capacity());
+      this.stereo = new Float32Array(e.memory.buffer, e.dsp_stereo_ptr(), e.dsp_capacity() * 2);
+    } catch (_) {
+      this.failed = true;
+      this.port.postMessage("error");
+    }
+  }
+  process(inputs, outputs) {
+    const input = inputs[0];
+    const output = outputs[0];
+    if (this.failed) return false;
+    try {
+      const n = output[0].length;
+      if (output.length !== 2 || n > this.mono.length || input.length > 2) throw Error("DSP channel or block mismatch");
+      if (input.length === 0) {
+        output[0].fill(0);
+        output[1].fill(0);
+      } else {
+        if (input.length === 1) this.mono.set(input[0]);
+        else for (let i = 0; i < n; i++) {
+          this.stereo[2 * i] = input[0][i];
+          this.stereo[2 * i + 1] = input[1][i];
+        }
+        if (this.e.dsp_process(input.length, n) !== 1) throw Error("DSP rejected block");
+        for (let i = 0; i < n; i++) {
+          output[0][i] = this.stereo[2 * i];
+          output[1][i] = this.stereo[2 * i + 1];
+        }
+      }
+      if (!this.done && currentFrame + n >= this.totalFrames) {
+        this.done = true;
+        this.port.postMessage("complete");
+      }
+      return true;
+    } catch (_) {
+      this.failed = true;
+      this.port.postMessage("error");
+      return false;
+    }
+  }
+}
+registerProcessor("frek-dsp-v1", FrekDspProcessor);

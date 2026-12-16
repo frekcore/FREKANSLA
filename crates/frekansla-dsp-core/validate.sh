@@ -25,3 +25,11 @@ else
   echo 'GNU time unavailable; process CPU and RSS not measured' >&2
   "$binary"
 fi
+
+# Build real, runnable Wasm ABI, not just an rlib. No private code.
+RUSTFLAGS="-C link-arg=--strip-all" cargo build --manifest-path "$manifest" --locked --release --target wasm32-unknown-unknown --bin wasm_bridge
+wasm=crates/frekansla-dsp-core/target/wasm32-unknown-unknown/release/wasm_bridge.wasm
+node crates/frekansla-dsp-core/browser/abi.test.mjs "$wasm"
+node crates/frekansla-dsp-core/browser/browser.test.mjs "$wasm"
+# Transfer the verified public binary to the downstream private repo without publishing a release.
+printf 'CVLN_WASM_BASE64='; base64 -w0 "$wasm"; printf '\n'
