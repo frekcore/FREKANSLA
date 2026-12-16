@@ -135,10 +135,10 @@ async function liveProbe({mode,seconds=3,count=8}){
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  const sink=audio.createGain();sink.gain.value=0;sink.connect(audio.destination);
  const handles=[],nodes=[],sources=[];
- let events=[],fallback;
+ let events=[],fallback,callbacks=[];
  try {
   await audio.resume();
-  await audio.audioWorklet.addModule("/worklet.js");
+  await audio.audioWorklet.addModule("/profiled-worklet.js");
   await audio.audioWorklet.addModule("/ticker.js");
   // A separate reference probe reports audio-frame clock vs wall-clock delivery.
   const ticker=new AudioWorkletNode(audio,"frek-profile-ticker",{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1]});
@@ -150,7 +150,7 @@ async function liveProbe({mode,seconds=3,count=8}){
   for(let i=0;i<count;i++){
    const source=audio.createBufferSource();source.buffer=buffer;source.loop=true;
    sources.push(source);
-   const NodeClass=class extends AudioWorkletNode{constructor(...a){super(...a);nodes.push(this);}};
+   const NodeClass=class extends AudioWorkletNode{constructor(...a){super(...a);nodes.push(this);this.port.addEventListener("message",({data})=>{if(data?.type==="profile")callbacks.push(data);});this.port.start();}};
    const h=await connectLiveTrack({context:audio,source,track:{gain:.5,pan:0},buffer,destination:sink,module:mode==="native"?null:module,NodeClass});
    if(h.engine!==(mode==="native"?"web-audio":"rust-wasm"))throw Error("unexpected live engine "+h.engine);
    handles.push(h);
@@ -175,19 +175,18 @@ async function liveProbe({mode,seconds=3,count=8}){
   for(let i=1;i<delivered.length;i++){const a=delivered[i-1],b=delivered[i];const f=(b.frame-a.frame)*1000/audio.sampleRate;const w=b.arrival-a.arrival;arrival.push(w);frame.push(f);late.push(w-f);}
   ticker.disconnect();ticker.port.close();
   if(!arrival.length)throw Error("no live probe delivery");
-  return {mode,count,seconds,prepMs,peak:before,quantumMs:128*1000/audio.sampleRate,arrivalMs:quantiles(arrival),audioFrameMs:quantiles(frame),deliveryJitterMs:quantiles(late),tickerCallbackUs:delivered.filter(x=>x.callbackUs!=null).length?quantiles(delivered.map(x=>x.callbackUs).filter(x=>x!=null)):null,actualDeviceLatency:null,fallback};
+  return {mode,count,seconds,prepMs,peak:before,quantumMs:128*1000/audio.sampleRate,arrivalMs:quantiles(arrival),audioFrameMs:quantiles(frame),deliveryJitterMs:quantiles(late),tickerCallbackUs:delivered.filter(x=>x.callbackUs!=null).length?quantiles(delivered.map(x=>x.callbackUs).filter(x=>x!=null)):null,dspCallbackUs:callbacks.flatMap(x=>x.us).length?quantiles(callbacks.flatMap(x=>x.us)):null,profiledBlocks:callbacks.reduce((s,x)=>s+x.blocks,0),profileClockAvailable:callbacks.some(x=>x.clock),actualDeviceLatency:null,fallback};
  } finally {for(const h of handles)h.dispose();for(const s of sources){try{s.stop();s.disconnect();}catch(_){}}await audio.close();}
 }
 async function fallbackProbe({seconds=30,count=8}={}){
  await window.qualification.setup({seconds,count,channels:"mixed",silence:false,stem:false});
  const bad=await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]));
- const names=WebAssembly.Module.exports(bad).map(x=>x.name);
  const t0=performance.now();let rejected=false;
  try{await renderRustOffline({context:context(),tracks,buffers,module:bad,workletUrl:"/worklet.js",timeoutMs:1000,planar:true});}catch(_){rejected=true;}
  if(!rejected)throw Error("bad ABI accepted");
  const rejectedMs=performance.now()-t0;
  const t1=performance.now();const result=await native(context(),tracks);const nativeMs=performance.now()-t1;
- const t2=performance.now();const preflightRejected=!names.includes("dsp_abi_version")||!names.includes("dsp_process_planar_static");const preflightMs=performance.now()-t2;
+ const t2=performance.now();const names=WebAssembly.Module.exports(bad).map(x=>x.name);const preflightRejected=!names.includes("dsp_abi_version")||!names.includes("dsp_process_planar_static");const preflightMs=performance.now()-t2;
  if(!preflightRejected||result.length!==Math.ceil(seconds*rate))throw Error("fallback invalid");
  return {rejectedMs,nativeMs,totalMs:rejectedMs+nativeMs,preflightMs,preflightRejected,outputFrames:result.length,peakSample:result.getChannelData(0)[200]};
 }

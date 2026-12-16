@@ -27,7 +27,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body, mime = json.dumps({"sha256":hashlib.sha256(wasm).hexdigest(),"bytes":len(wasm)}).encode(), "application/json"
         elif path == "/core.wasm":
             body, mime = wasm, "application/wasm"
-        elif path in ("/qualification.mjs", "/offline.mjs", "/worklet.js", "/batch.mjs"):
+        elif path in ("/qualification.mjs", "/offline.mjs", "/worklet.js", "/batch.mjs", "/live.mjs"):
             body, mime = (root / path[1:]).read_bytes(), "text/javascript"
         else:
             self.send_error(404); return

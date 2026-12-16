@@ -28,6 +28,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path=="/manifest.json":
             body,mime=json.dumps({"sha256":hashlib.sha256(wasm).hexdigest(),"bytes":len(wasm)}).encode(),"application/json"
         elif path=="/core.wasm":body,mime=wasm,"application/wasm"
+        elif path=="/profiled-worklet.js":
+            original=(root/"worklet.js").read_text()
+            body,mime=original.replace('registerProcessor("frek-dsp-v1", FrekDspProcessor);', (root/"profile-wrapper.js").read_text()).encode(),"text/javascript"
         elif path in ("/qualification.mjs","/offline.mjs","/batch.mjs","/worklet.js","/live.mjs","/transport.js","/ticker.js"):
             body,mime=(root/path[1:]).read_bytes(),"text/javascript"
         else:self.send_error(404);return
@@ -109,8 +112,15 @@ try:
     try:
         page=fresh(browser);page.evaluate("qualification.init()")
         report["micro"]=page.evaluate("qualification.micro()")
-        report["fallback"]=page.evaluate("qualification.fallbackProbe()")
     finally:browser.close()
+    report["fallback"]=[]
+    for i in range(4):
+        browser=launch()
+        try:
+            page=fresh(browser);page.evaluate("qualification.init()")
+            report["fallback"].append(measured(lambda:page.evaluate("qualification.fallbackProbe()")))
+        finally:browser.close()
+    report["fallbackSummary"]={k:quantiles([r[k] for r in report["fallback"]]) for k in ("rejectedMs","nativeMs","totalMs","preflightMs","cpuSec","peakDeltaRssMiB")}
     report["live"]=[]
     for mode in ("native","standby","standby","native"):
         browser=launch()
