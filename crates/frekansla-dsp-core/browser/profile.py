@@ -28,6 +28,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path=="/manifest.json":
             body,mime=json.dumps({"sha256":hashlib.sha256(wasm).hexdigest(),"bytes":len(wasm)}).encode(),"application/json"
         elif path=="/core.wasm":body,mime=wasm,"application/wasm"
+        elif path=="/offline-baseline.mjs":
+            # Benchmark-only reconstruction of the preflight-free path; never shipped.
+            original=(root/"offline.mjs").read_text()
+            anchor="  assertDspModuleExports(module, planar);\n"
+            if original.count(anchor)!=1: raise RuntimeError("baseline anchor missing")
+            body,mime=original.replace(anchor,"").encode(),"text/javascript"
         elif path=="/profiled-worklet.js":
             original=(root/"worklet.js").read_text()
             body,mime=original.replace('registerProcessor("frek-dsp-v1", FrekDspProcessor);', (root/"profile-wrapper.js").read_text()).encode(),"text/javascript"
@@ -115,12 +121,13 @@ try:
     finally:browser.close()
     report["fallback"]=[]
     for i in range(4):
-        browser=launch()
-        try:
-            page=fresh(browser);page.evaluate("qualification.init()")
-            report["fallback"].append(measured(lambda:page.evaluate("qualification.fallbackProbe()")))
-        finally:browser.close()
-    report["fallbackSummary"]={k:quantiles([r[k] for r in report["fallback"]]) for k in ("rejectedMs","nativeMs","totalMs","preflightMs","cpuSec","peakDeltaRssMiB")}
+        for mode in (("baseline","guarded") if i%2==0 else ("guarded","baseline")):
+            browser=launch()
+            try:
+                page=fresh(browser);page.evaluate("qualification.init()")
+                report["fallback"].append(measured(lambda:page.evaluate("m=>qualification.fallbackProbe({mode:m})",mode)))
+            finally:browser.close()
+    report["fallbackSummary"]={mode:{k:quantiles([r[k] for r in report["fallback"] if r["mode"]==mode]) for k in ("rejectedMs","nativeMs","totalMs","preflightMs","cpuSec","peakDeltaRssMiB")} for mode in ("baseline","guarded")}
     report["live"]=[]
     for mode in ("native","standby","standby","native"):
         browser=launch()
@@ -133,7 +140,7 @@ try:
     try:
         for route in ("/strict","/wasm"):
             page=fresh(browser,route);report[route]=page.evaluate("qualification.csp()");page.close()
-        if report["/strict"]["engine"]!="web-audio" or report["/wasm"]["engine"]!="rust-wasm":report["status"]="FAIL_CSP"
+        if report["/strict"]["engine"]!="web-audio" or report["/wasm"]["engine"]!="rust-wasm" or not all(report[route]["jsDynamicBlocked"] for route in ("/strict","/wasm")):report["status"]="FAIL_CSP"
         if any("error" in r for r in report["live"]):report["status"]+="_LIVE_INCOMPLETE"
         page=fresh(browser)
         lines=[engine.upper()+" | "+report["status"],report["environment"]["ua"],"Each engine/trial: fresh browser process. p99 small-n descriptive."]

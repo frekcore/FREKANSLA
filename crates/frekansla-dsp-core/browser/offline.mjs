@@ -1,8 +1,20 @@
+// Reject incompatible export shapes before allocating a worklet graph.
+// The processor still validates ABI version and runtime behavior itself.
+export function assertDspModuleExports(module, planar = false) {
+  const exports = new Map(WebAssembly.Module.exports(module).map(({name, kind}) => [name, kind]));
+  const required = ["dsp_abi_version", "dsp_configure", "dsp_capacity", "dsp_mono_ptr", "dsp_stereo_ptr", "dsp_process"];
+  if (planar) required.push("dsp_planar_right_ptr", "dsp_process_planar_static");
+  if (exports.get("memory") !== "memory" || required.some(name => exports.get(name) !== "function")) {
+    throw Error("DSP ABI exports missing");
+  }
+}
+
 // Caller must discard the entire rendered result on any failed node.
 // Native fallback is owned by the host; no alternate DSP implementation here.
 export async function renderRustOffline({context, tracks, buffers, module, workletUrl, timeoutMs = 2000, planar = false, NodeClass = globalThis.AudioWorkletNode}) {
   if (!context.audioWorklet || typeof NodeClass !== "function" || !tracks.length) throw Error("DSP worklet unavailable");
   if (tracks.some(t => ![1, 2].includes(buffers[t.asset_id]?.numberOfChannels))) throw Error("Unsupported DSP source channels");
+  assertDspModuleExports(module, planar);
   let timer;
   const nodes = [];
   try {

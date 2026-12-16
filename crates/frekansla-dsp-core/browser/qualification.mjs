@@ -69,10 +69,18 @@ window.qualification={
   return {max,rms,peak,pcmMax,snrDb:sum>0&&signal>0?10*Math.log10(signal/sum):null};
  },
  async csp(){
+  const violations=[];
+  const onViolation=e=>violations.push({directive:e.effectiveDirective,blockedURI:e.blockedURI,disposition:e.disposition});
+  addEventListener("securitypolicyviolation",onViolation);
+  let jsDynamicBlocked=false;
+  try {new Function("return 2")();} catch (_) {jsDynamicBlocked=true;}
   duration=.1;buffers={a:context().createBuffer(1,4410,rate)};buffers.a.getChannelData(0).fill(.25);
   tracks=[{asset_id:"a",gain:1,pan:0,offset:0,sourceIn:0,sourceDuration:.1}];
-  try {const m=await load();const b=await renderRustOffline({context:context(),tracks,buffers,module:m,workletUrl:"/worklet.js"});return {engine:"rust-wasm",peak:b.getChannelData(0)[100]};}
-  catch(e){const b=await native(context(),tracks);return {engine:"web-audio",reason:String(e),peak:b.getChannelData(0)[100]};}
+  let result;
+  try {const m=await load();const b=await renderRustOffline({context:context(),tracks,buffers,module:m,workletUrl:"/worklet.js"});result={engine:"rust-wasm",peak:b.getChannelData(0)[100]};}
+  catch(e){const b=await native(context(),tracks);result={engine:"web-audio",reason:String(e),peak:b.getChannelData(0)[100]};}
+  finally {await new Promise(r=>setTimeout(r,25));removeEventListener("securitypolicyviolation",onViolation);}
+  return {...result,jsDynamicBlocked,violations};
  },
  async invalid(){
   duration=.1;buffers={a:context().createBuffer(1,4410,rate)};buffers.a.getChannelData(0).fill(.25);tracks=[{asset_id:"a",gain:1,pan:0,offset:0,sourceIn:0,sourceDuration:.1}];
@@ -178,17 +186,21 @@ async function liveProbe({mode,seconds=3,count=8}){
   return {mode,count,seconds,prepMs,peak:before,quantumMs:128*1000/audio.sampleRate,arrivalMs:quantiles(arrival),audioFrameMs:quantiles(frame),deliveryJitterMs:quantiles(late),tickerCallbackUs:delivered.filter(x=>x.callbackUs!=null).length?quantiles(delivered.map(x=>x.callbackUs).filter(x=>x!=null)):null,dspCallbackUs:callbacks.flatMap(x=>x.us).length?quantiles(callbacks.flatMap(x=>x.us)):null,profiledBlocks:callbacks.reduce((s,x)=>s+x.blocks,0),profileClockAvailable:callbacks.some(x=>x.clock),actualDeviceLatency:null,fallback};
  } finally {for(const h of handles)h.dispose();for(const s of sources){try{s.stop();s.disconnect();}catch(_){}}await audio.close();}
 }
-async function fallbackProbe({seconds=30,count=8}={}){
+async function fallbackProbe({seconds=30,count=8,mode="guarded"}={}){
  await window.qualification.setup({seconds,count,channels:"mixed",silence:false,stem:false});
  const bad=await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]));
- const t0=performance.now();let rejected=false;
- try{await renderRustOffline({context:context(),tracks,buffers,module:bad,workletUrl:"/worklet.js",timeoutMs:1000,planar:true});}catch(_){rejected=true;}
+ const render=mode==="baseline"?(await import("/offline-baseline.mjs")).renderRustOffline:renderRustOffline;
+ const t0=performance.now();let rejected=false,started=0;
+ const ctx=context(),start=ctx.startRendering.bind(ctx);
+ ctx.startRendering=()=>{started++;return start();};
+ try{await render({context:ctx,tracks,buffers,module:bad,workletUrl:"/worklet.js",timeoutMs:1000,planar:true});}catch(_){rejected=true;}
  if(!rejected)throw Error("bad ABI accepted");
  const rejectedMs=performance.now()-t0;
  const t1=performance.now();const result=await native(context(),tracks);const nativeMs=performance.now()-t1;
  const t2=performance.now();const names=WebAssembly.Module.exports(bad).map(x=>x.name);const preflightRejected=!names.includes("dsp_abi_version")||!names.includes("dsp_process_planar_static");const preflightMs=performance.now()-t2;
  if(!preflightRejected||result.length!==Math.ceil(seconds*rate))throw Error("fallback invalid");
- return {rejectedMs,nativeMs,totalMs:rejectedMs+nativeMs,preflightMs,preflightRejected,outputFrames:result.length,peakSample:result.getChannelData(0)[200]};
+ if(started!==(mode==="baseline"?1:0))throw Error("unexpected fallback rendering count");
+ return {mode,started,rejectedMs,nativeMs,totalMs:rejectedMs+nativeMs,preflightMs,preflightRejected,outputFrames:result.length,peakSample:result.getChannelData(0)[200]};
 }
 window.qualification.micro=micro;
 window.qualification.liveProbe=liveProbe;

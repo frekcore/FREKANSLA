@@ -46,3 +46,12 @@ for (const channels of [1,2]) {
 assert.equal(e.dsp_process_planar_static(3,1),0);
 assert.equal(e.dsp_process_planar_static(2,e.dsp_capacity()+1),0);
 console.log("PLANAR ABI PASS: mono/stereo identical to metered kernels, invalid inputs rejected");
+
+const {assertDspModuleExports,renderRustOffline}=await import("./offline.mjs");
+assert.doesNotThrow(()=>assertDspModuleExports(module,true));
+assert.doesNotThrow(()=>assertDspModuleExports(module,false));
+const empty=await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]));
+let registered=0,rendered=0;
+await assert.rejects(renderRustOffline({context:{audioWorklet:{addModule:async()=>{registered++;}},startRendering:async()=>{rendered++;}},tracks:[{asset_id:"a"}],buffers:{a:{numberOfChannels:1}},module:empty,workletUrl:"/worklet.js",planar:true,NodeClass:class {}}),/DSP ABI exports missing/);
+assert.equal(registered,0);assert.equal(rendered,0);
+console.log("ABI PREFLIGHT PASS: real binary accepted, missing exports rejected before worklet or rendering");
