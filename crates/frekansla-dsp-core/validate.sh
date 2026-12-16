@@ -44,6 +44,7 @@ qpy="$qualification_tmp/rust004-venv/bin/python"
 "$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" chromium || status=1
 "$qpy" -m playwright install --with-deps webkit
 "$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" webkit || status=1
-"$qpy" crates/frekansla-dsp-core/browser/profile.py "$wasm" chromium 8 || status=1
-"$qpy" crates/frekansla-dsp-core/browser/profile.py "$wasm" webkit 8 || status=1
+# Prioritize deterministic diagnostics in RUST-007; retain the repeatable RUST-006 profiler.
+"$qpy" crates/frekansla-dsp-core/browser/diagnostic.py "$wasm" webkit || status=1
+"$qpy" crates/frekansla-dsp-core/browser/diagnostic.py "$wasm" chromium || status=1
 exit "$status"
