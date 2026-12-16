@@ -14,7 +14,7 @@ export async function connectLiveTrack({context, source, track, buffer, destinat
     clearTimeout(timer);
     if (processor) {
       processor.port.onmessage = null;
-      processor.onprocessorerror = null;
+      processor.removeEventListener("processorerror", fallback);
       try { processor.port.close(); } catch (_) {}
       try { source.disconnect(processor); } catch (_) {}
       disconnect(processor);
@@ -61,7 +61,7 @@ export async function connectLiveTrack({context, source, track, buffer, destinat
     const ready = new Promise(resolve => {
       settled = resolve;
       timer = setTimeout(fallback, readyTimeoutMs);
-      processor.onprocessorerror = fallback;
+      processor.addEventListener("processorerror", fallback);
       processor.port.onmessage = ({data}) => {
         if (data?.type === "ready") {
           clearTimeout(timer);

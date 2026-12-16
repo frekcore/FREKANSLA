@@ -53,7 +53,7 @@ window.result = (async () => {
  if(track.engine!=='rust-wasm') throw Error('live not ready');
  source.start();
  let meter;
- for(let i=0;i<30;i++){await pause(60);meter=track.getLevels();if(meter?.peak>.1)break;}
+ for(let i=0;i<30;i++){await pause(60);meter=track.getLevels();if(meter && Math.abs(meter.rms-.25*Math.SQRT1_2)<1e-6)break;}
  if(!meter || Math.abs(meter.peak-.25*Math.SQRT1_2)>1e-6 || Math.abs(meter.rms-.25*Math.SQRT1_2)>1e-6) throw Error('live meters '+JSON.stringify(meter));
  const samples=new Float32Array(track.analyser.fftSize);
  track.analyser.getFloatTimeDomainData(samples);
@@ -64,7 +64,7 @@ window.result = (async () => {
  await pause(100);
  track.analyser.getFloatTimeDomainData(samples);
  const fallbackPeak=peak();
- if(track.engine!=='web-audio'||Math.abs(fallbackPeak-livePeak)>1e-5||track.getLevels()!==null)throw Error('live fallback '+fallbackPeak);
+ if(track.engine!=='web-audio'||Math.abs(fallbackPeak-livePeak)>1e-5||track.getLevels()!==null)throw Error('live fallback '+JSON.stringify({fallbackPeak,livePeak,engine:track.engine,levels:track.getLevels()}));
  track.dispose();source.stop();source.disconnect();
  const bad=audio.createBufferSource();bad.buffer=input;
  const badTrack=await connectLiveTrack({context:audio,source:bad,buffer:input,track:{gain:.5,pan:0},destination:sink,module:await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]))});
