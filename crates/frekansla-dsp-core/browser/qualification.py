@@ -24,7 +24,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             mime = "text/html"
         elif path == "/core.wasm":
             body, mime = wasm, "application/wasm"
-        elif path in ("/qualification.mjs", "/offline.mjs", "/worklet.js"):
+        elif path in ("/qualification.mjs", "/offline.mjs", "/worklet.js", "/batch.mjs"):
             body, mime = (root / path[1:]).read_bytes(), "text/javascript"
         else:
             self.send_error(404); return
@@ -64,7 +64,7 @@ cases=[
  ("8-track-mix",30,8,"mixed",False,False),
  ("300s-mix",300,2,"mixed",False,False),
 ]
-report={"engine":engine,"cases":[],"status":"PASS","measurement":"child process tree CPU delta; sampled summed RSS includes shared pages and Playwright; second render retains first output; one run per case"}
+report={"engine":engine,"cases":[],"status":"PASS","measurement":"child process tree CPU delta; sampled summed RSS includes shared pages and Playwright; batch rendered third; outputs retained for quality comparison; one run per case"}
 try:
  with sync_playwright() as pw:
     if engine=="chromium":
@@ -82,7 +82,9 @@ try:
             row={"name":name,"seconds":seconds,"sourceTracks":count}
             for mode in (("native","rust") if idx%2==0 else ("rust","native")):
                 row[mode]=measured(lambda:page.evaluate("m=>qualification.render(m)",mode))
-            row["quality"]=page.evaluate("qualification.compare()")
+            row["quality"]=page.evaluate("qualification.compare(\"rust\",false)")
+            row["batch"]=measured(lambda:page.evaluate("qualification.render(\"batch\")"))
+            row["batchQuality"]=page.evaluate("qualification.compare(\"batch\")")
             if silence and row["quality"]["peak"]!=0: raise RuntimeError("nonzero silence")
             if not silence and row["quality"]["peak"]==0: raise RuntimeError("empty output")
             report["cases"].append(row); print("RUST004_CASE "+json.dumps(row),flush=True)
@@ -94,7 +96,7 @@ try:
         open_page(route);report[route]=page.evaluate("qualification.csp()")
     if report["/strict"]["engine"]!="web-audio" or report["/wasm"]["engine"]!="rust-wasm" or report["invalidABI"]["engine"]!="web-audio":report["status"]="FAIL"
     open_page("/")
-    page.locator("#report").evaluate("(el,text)=>el.textContent=text",engine.upper()+" | "+report["status"]+"\n"+report["environment"]["ua"]+"\n"+"\n".join(f"{r['name']}: "+(f"native {r['native']['totalMs']:.1f} ms | Rust {r['rust']['totalMs']:.1f} ms | error {r['quality']['max']:.2e}" if "quality" in r else "FAILED") for r in report["cases"])+"\nCSP strict: "+report["/strict"]["engine"]+" | CSP wasm: "+report["/wasm"]["engine"]+"\nInvalid ABI: "+report["invalidABI"]["engine"])
+    page.locator("#report").evaluate("(el,text)=>el.textContent=text",engine.upper()+" | "+report["status"]+"\n"+report["environment"]["ua"]+"\n"+"\n".join(f"{r['name']}: "+(f"native {r['native']['totalMs']:.1f} ms | Rust {r['rust']['totalMs']:.1f} ms | Batch {r['batch']['totalMs']:.1f} ms | error {r['quality']['max']:.2e}" if "quality" in r else "FAILED") for r in report["cases"])+"\nCSP strict: "+report["/strict"]["engine"]+" | CSP wasm: "+report["/wasm"]["engine"]+"\nInvalid ABI: "+report["invalidABI"]["engine"])
     screenshot=page.screenshot(type="jpeg",quality=65)
     print("RUST004_SCREENSHOT_"+engine.upper()+"="+base64.b64encode(screenshot).decode(),flush=True)
     browser.close()
