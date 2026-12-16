@@ -6,6 +6,10 @@ class FrekDspProcessor extends AudioWorkletProcessor {
     this.totalFrames = totalFrames;
     this.failed = false;
     this.done = false;
+    this.live = totalFrames === undefined;
+    this.meterFrames = 0;
+    this.meterPeak = 0;
+    this.meterEnergy = 0;
     try {
       const e = new WebAssembly.Instance(module).exports;
       if (e.dsp_abi_version() !== 1) throw Error("DSP ABI mismatch");
@@ -13,6 +17,7 @@ class FrekDspProcessor extends AudioWorkletProcessor {
       this.e = e;
       this.mono = new Float32Array(e.memory.buffer, e.dsp_mono_ptr(), e.dsp_capacity());
       this.stereo = new Float32Array(e.memory.buffer, e.dsp_stereo_ptr(), e.dsp_capacity() * 2);
+      if (this.live) this.port.postMessage({type: "ready"});
     } catch (_) {
       this.failed = true;
       this.port.postMessage("error");
@@ -40,7 +45,20 @@ class FrekDspProcessor extends AudioWorkletProcessor {
           output[1][i] = this.stereo[2 * i + 1];
         }
       }
-      if (!this.done && currentFrame + n >= this.totalFrames) {
+      if (this.live) {
+        const peak = input.length ? this.e.dsp_peak() : 0;
+        const rms = input.length ? this.e.dsp_rms() : 0;
+        this.meterPeak = Math.max(this.meterPeak, peak);
+        this.meterEnergy += rms * rms * n;
+        this.meterFrames += n;
+        if (this.meterFrames >= sampleRate * 0.06) {
+          this.port.postMessage({type: "levels", peak: this.meterPeak, rms: Math.sqrt(this.meterEnergy / this.meterFrames)});
+          this.meterFrames = 0;
+          this.meterPeak = 0;
+          this.meterEnergy = 0;
+        }
+      }
+      if (!this.live && !this.done && currentFrame + n >= this.totalFrames) {
         this.done = true;
         this.port.postMessage("complete");
       }

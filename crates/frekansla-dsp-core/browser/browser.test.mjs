@@ -8,6 +8,7 @@ const wasm = fs.readFileSync(process.argv[2]);
 const here = path.dirname(new URL(import.meta.url).pathname);
 const page = `<!doctype html><meta charset="utf-8"><script type="module">
 import {renderRustOffline} from '/offline.mjs';
+import {connectLiveTrack} from '/live.mjs';
 window.result = (async () => {
  const rate=44100, length=4097;
  const module=await WebAssembly.compile(await (await fetch('/core.wasm')).arrayBuffer());
@@ -39,17 +40,48 @@ window.result = (async () => {
  let rejected=false;
  try {await renderRustOffline({context:context(),tracks:[{asset_id:'mono',offset:0,sourceIn:0,sourceDuration:.01,gain:1,pan:0}],buffers,module:await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])),workletUrl:'/worklet.js',timeoutMs:1000});} catch {rejected=true;}
  if(!rejected) throw Error('bad ABI accepted');
- return {errors, rejected, userAgent:navigator.userAgent};
+ const audio=new AudioContext({sampleRate:rate});
+ await audio.resume();
+ const pause=ms=>new Promise(r=>setTimeout(r,ms));
+ const sink=audio.createGain();sink.gain.value=0;sink.connect(audio.destination);
+ await audio.audioWorklet.addModule('/worklet.js');
+ const input=audio.createBuffer(1,rate,rate);input.getChannelData(0).fill(.5);
+ const source=audio.createBufferSource();source.buffer=input;source.loop=true;
+ let liveNode;
+ class Capture extends AudioWorkletNode { constructor(...args){super(...args);liveNode=this;} }
+ const track=await connectLiveTrack({context:audio,source,buffer:input,track:{gain:.5,pan:0},destination:sink,module,NodeClass:Capture});
+ if(track.engine!=='rust-wasm') throw Error('live not ready');
+ source.start();
+ let meter;
+ for(let i=0;i<30;i++){await pause(60);meter=track.getLevels();if(meter?.peak>.1)break;}
+ if(!meter || Math.abs(meter.peak-.25*Math.SQRT1_2)>1e-6 || Math.abs(meter.rms-.25*Math.SQRT1_2)>1e-6) throw Error('live meters '+JSON.stringify(meter));
+ const samples=new Float32Array(track.analyser.fftSize);
+ track.analyser.getFloatTimeDomainData(samples);
+ const peak=()=>Math.max(...samples.map(Math.abs));
+ const livePeak=peak();
+ if(Math.abs(livePeak-.25*Math.SQRT1_2)>1e-5)throw Error('live audio '+livePeak);
+ liveNode.dispatchEvent(new Event('processorerror'));
+ await pause(100);
+ track.analyser.getFloatTimeDomainData(samples);
+ const fallbackPeak=peak();
+ if(track.engine!=='web-audio'||Math.abs(fallbackPeak-livePeak)>1e-5||track.getLevels()!==null)throw Error('live fallback '+fallbackPeak);
+ track.dispose();source.stop();source.disconnect();
+ const bad=audio.createBufferSource();bad.buffer=input;
+ const badTrack=await connectLiveTrack({context:audio,source:bad,buffer:input,track:{gain:.5,pan:0},destination:sink,module:await WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0]))});
+ if(badTrack.engine!=='web-audio')throw Error('bad live ABI accepted');
+ badTrack.dispose();bad.disconnect();
+ await audio.close();
+ return {errors, rejected, live:{meter,livePeak,fallbackPeak,invalidAbiFallback:true,simulatedProcessorError:true}, userAgent:navigator.userAgent};
 })().then(value=>({ok:true,value}),err=>({ok:false,error:String(err),stack:err.stack}));
 </script>`;
 const server=http.createServer((req,res)=>{
- const files={"/": ["text/html",page],"/core.wasm":["application/wasm",wasm],"/offline.mjs":["text/javascript",fs.readFileSync(path.join(here,"offline.mjs"))],"/worklet.js":["text/javascript",fs.readFileSync(path.join(here,"worklet.js"))]};
+ const files={"/": ["text/html",page],"/core.wasm":["application/wasm",wasm],"/offline.mjs":["text/javascript",fs.readFileSync(path.join(here,"offline.mjs"))],"/live.mjs":["text/javascript",fs.readFileSync(path.join(here,"live.mjs"))],"/worklet.js":["text/javascript",fs.readFileSync(path.join(here,"worklet.js"))]};
  const item=files[req.url];if(!item){res.writeHead(404).end();return;}
  res.writeHead(200,{"Content-Type":item[0]}).end(item[1]);
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),"frek-chrome-"));
-const chrome=spawn(process.env.CHROME_BIN || "google-chrome",["--headless","--no-sandbox","--disable-dev-shm-usage","--remote-debugging-port=0","--user-data-dir="+dir,"about:blank"],{stdio:"ignore"});
+const chrome=spawn(process.env.CHROME_BIN || "google-chrome",["--headless","--autoplay-policy=no-user-gesture-required","--no-sandbox","--disable-dev-shm-usage","--remote-debugging-port=0","--user-data-dir="+dir,"about:blank"],{stdio:"ignore"});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let socket;
 try {
