@@ -25,3 +25,24 @@ assert.equal(e.dsp_process(2,e.dsp_capacity()+1),0);
 assert.equal(e.dsp_process(3,1),0);
 assert.equal(e.memory.buffer,mono.buffer);
 console.log("WASM ABI PASS; " + bytes.length + " bytes; sha256=" + crypto.createHash("sha256").update(bytes).digest("hex"));
+
+// Exercise the actual optional ABI, not a silently selected legacy path.
+assert.equal(typeof e.dsp_process_planar_static, "function");
+const right = new Float32Array(e.memory.buffer, e.dsp_planar_right_ptr(), e.dsp_capacity());
+for (const channels of [1,2]) {
+  const x = [0,.5,-.25,NaN,Infinity,-Infinity,1e-40];
+  const y = [.5,.25,-.5,.1,NaN,Infinity,-1e-40];
+  e.dsp_configure(.75,.37,44100,0);
+  if(channels===1)mono.set(x);
+  else for(let j=0;j<x.length;j++){stereo[2*j]=x[j];stereo[2*j+1]=y[j];}
+  assert.equal(e.dsp_process(channels,x.length),1);
+  const old=Array.from(stereo.subarray(0,x.length*2));
+  e.dsp_configure(.75,.37,44100,0);
+  mono.set(x);right.set(y);
+  assert.equal(e.dsp_process_planar_static(channels,x.length),1);
+  for(let j=0;j<x.length;j++){assert.equal(mono[j],old[2*j]);assert.equal(right[j],old[2*j+1]);}
+  assert.equal(e.dsp_peak(),0);assert.equal(e.dsp_rms(),0);
+}
+assert.equal(e.dsp_process_planar_static(3,1),0);
+assert.equal(e.dsp_process_planar_static(2,e.dsp_capacity()+1),0);
+console.log("PLANAR ABI PASS: mono/stereo identical to metered kernels, invalid inputs rejected");

@@ -17,7 +17,8 @@ class FrekDspProcessor extends AudioWorkletProcessor {
       this.e = e;
       this.mono = new Float32Array(e.memory.buffer, e.dsp_mono_ptr(), e.dsp_capacity());
       this.stereo = new Float32Array(e.memory.buffer, e.dsp_stereo_ptr(), e.dsp_capacity() * 2);
-      this.planar = !this.live && planar === true && typeof e.dsp_process_planar_static === "function";
+      this.planar = !this.live && planar === true;
+      if (this.planar && typeof e.dsp_process_planar_static !== "function") throw Error("Planar ABI unavailable");
       if (this.planar) {
         this.right = new Float32Array(e.memory.buffer, e.dsp_planar_right_ptr(), e.dsp_capacity());
         this.left128 = this.mono.subarray(0,128);

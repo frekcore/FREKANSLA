@@ -1,4 +1,6 @@
-use frekansla_dsp_core::{process_mono, process_planar_static, process_stereo, GainSmoother, Panner};
+use frekansla_dsp_core::{
+    process_mono, process_planar_static, process_stereo, GainSmoother, Panner,
+};
 
 #[test]
 fn planar_matches_metered_frame_kernels() {
