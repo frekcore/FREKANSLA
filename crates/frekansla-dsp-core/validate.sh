@@ -39,6 +39,11 @@ qualification_tmp="${RUNNER_TEMP:-$(mktemp -d)}"
 python3 -m venv "$qualification_tmp/rust004-venv"
 "$qualification_tmp/rust004-venv/bin/pip" install --disable-pip-version-check --timeout 30 --retries 1 playwright==1.56.0 psutil==7.1.0
 qpy="$qualification_tmp/rust004-venv/bin/python"
-"$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" chromium
+# Preserve security failures without preventing the other browser measurements.
+status=0
+"$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" chromium || status=1
 "$qpy" -m playwright install --with-deps webkit
-"$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" webkit
+"$qpy" crates/frekansla-dsp-core/browser/qualification.py "$wasm" webkit || status=1
+"$qpy" crates/frekansla-dsp-core/browser/profile.py "$wasm" chromium 4 || status=1
+"$qpy" crates/frekansla-dsp-core/browser/profile.py "$wasm" webkit 4 || status=1
+exit "$status"
